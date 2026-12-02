@@ -18,11 +18,16 @@ are switched on together.
   English. Switch the language with the TR/EN selector.
 - **Web research, once per plugin.** A Haiku subagent searches the web for
   what each plugin is best at. It runs once per plugin, never once per skill.
+  It is the plugin's own agent (`agents/web-researcher.md`) with only
+  WebSearch and WebFetch; a hook refuses any other tool it tries.
 - **Video examples.** For skills that make videos, the panel shows a small
   strip of 4 frames. It first looks for a YouTube video made with that exact
-  skill. If none turns up and the skill is free to run, a Sonnet subagent makes
-  a short sample with that skill alone and keeps 4 frames of it. Paid skills
-  (ones that spend API credits) only ever get an example found online.
+  skill. If none turns up and the skill is free to run, the skill's details
+  show *Make a sample video*: only after you press it and confirm does a
+  Sonnet subagent run that skill on this computer to make a short sample.
+  Nothing is made automatically. Frames and the video are read only from that
+  skill's own folder. Paid skills (ones that spend API credits) only ever get
+  an example found online.
 - **On/off per chat.** Tick or untick the box beside a skill, or the box on a
   plugin's row for all of it (`☑` on, `☐` off, `▣` some on). A skill that is off is left out of the skill listing the model reads,
   and any call to it is refused. This lasts for the current chat only, and a
@@ -105,7 +110,7 @@ estimates, not bills:
 | Auto pick, per new task | Haiku 5.5, catalog (~48k tokens for 825 skills) cached | measure with `/skill-deck eval` |
 | Same-task check, per prompt | Haiku 5.5 | well under a cent |
 | Set suggestions, once | Haiku 5.5 | ~$0.01 |
-| A sample video for a free video skill | Sonnet 5.5 subagent | ~$0.50–2 each |
+| A sample video, only when you ask for one | Sonnet 5.5 subagent | ~$0.50–2 each |
 
 On a subscription these come out of your usage limits instead of dollars.
 Results are kept across sessions, so a skill is only tagged again when its
@@ -133,8 +138,12 @@ pane instead.
 - Tags, research notes, compatibility results and frames are stored in the
   plugin's own store, on this computer.
 - Fetched frames and sample videos are written under `~/.claude/skill-deck/`.
-- The web research subagent reads public pages only. It is told not to
-  install, download or run anything.
+- The web research subagent can only search and read public pages. Its
+  reply is checked: links must be https, video links must be YouTube links
+  and are rebuilt from the video id, and only the skills it was asked about
+  can get a video.
+- A sample video runs a third-party skill with full tools on this computer.
+  Make one only for a skill you trust.
 
 ## Development
 
@@ -162,12 +171,17 @@ için açıp kapatmanı sağlar. Altta bir uyumluluk barı vardır: birbiriyle
   kelimelik bir etiket ve tek cümlelik bir açıklama yazar. İkisi de hem
   Türkçe hem İngilizce üretilir; dil TR/EN seçiciyle değişir.
 - **İnternet araştırması:** Her eklenti için bir kez yapılır, skill başına
-  yapılmaz.
+  yapılmaz. Eklentinin kendi ajanıyla (`agents/web-researcher.md`) yapılır;
+  bu ajan yalnızca WebSearch ve WebFetch kullanabilir, başka bir aracı
+  denerse kanca reddeder.
 - **Video örneği:** Video üreten skill'lerde 4 karelik küçük bir şerit
   gösterilir. Önce o skill ile yapılmış bir YouTube videosu aranır.
-  Bulunamazsa ve skill ücretsizse, bir alt sohbet (Sonnet) sadece o skill'i
-  kullanarak kısa bir örnek yapar. Ücretli skill'ler için sadece internette
-  bulunan örnek gösterilir.
+  Bulunamazsa ve skill ücretsizse, skill ayrıntılarında *Örnek video yap*
+  düğmesi çıkar. Ancak düğmeye basıp onaylarsan bir alt sohbet (Sonnet) o
+  skill'i bu bilgisayarda çalıştırıp kısa bir örnek yapar; kendiliğinden hiçbir
+  şey yapılmaz. Kareler ve video yalnızca o skill'in kendi klasöründen okunur.
+  Sadece güvendiğin skill için onayla. Ücretli skill'ler için sadece
+  internette bulunan örnek gösterilir.
 - **Aç/kapat:** Skill'in yanındaki kutuyu işaretle ya da kaldır; eklenti
   satırındaki kutu hepsini birden açar/kapatır (`☑` açık, `☐` kapalı, `▣` bir kısmı açık). Kapalı skill modelin
   listesinden çıkarılır ve çağrılamaz. Bu ayar sadece o sohbet için geçerlidir.

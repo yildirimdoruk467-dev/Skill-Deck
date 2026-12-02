@@ -6,6 +6,10 @@ import type { CompatPair, GroupInfo, Lang, SkillEntry, SkillSet, SkillTag } from
 export const TAG_MODEL = 'claude-haiku-5-5'
 export const COMPAT_MODEL = 'claude-sonnet-5-5'
 export const RESEARCH_AGENT_MODEL = 'haiku'
+/** The plugin's own agent (agents/web-researcher.md): it has only the web tools. */
+export const RESEARCH_AGENT_TYPE = 'skill-deck:web-researcher'
+/** The only tools a research agent may call; enforced again in a tool.call hook. */
+export const WEB_TOOLS: readonly string[] = ['WebSearch', 'WebFetch']
 export const VIDEO_AGENT_MODEL = 'sonnet'
 /** Characters of a SKILL.md body the tagger reads. */
 export const EXCERPT_CHARS = 3000
@@ -249,29 +253,67 @@ export function researchPrompt(group: string, repo: string | undefined, videoSki
   return lines.join('\n')
 }
 
-export function parseResearch(text: string): ResearchReply | undefined {
+/**
+ * The research reply. Web pages can steer what the agent writes, so only the
+ * asked-for skills keep a video, and each link is rebuilt from its video id.
+ */
+export function parseResearch(text: string, videoSkills: readonly string[] = []): ResearchReply | undefined {
   const parsed = extractJson(text)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
   const r = parsed as Record<string, unknown>
-  const url = str(r.url, 500)
+  const url = webUrl(str(r.url, 500))
+  const asked = new Set(videoSkills)
   const videos: Record<string, string | null> = {}
   if (r.videos && typeof r.videos === 'object') {
     for (const [id, value] of Object.entries(r.videos as Record<string, unknown>)) {
-      videos[id] = typeof value === 'string' && youtubeId(value) ? value : null
+      if (!asked.has(id)) continue
+      const video = typeof value === 'string' ? youtubeId(value) : undefined
+      videos[id] = video ? youtubeUrl(video) : null
     }
   }
 
-  return {
-    info: { tr: str(r.tr, 300), en: str(r.en, 300), url: /^https?:\/\//.test(url) ? url : undefined },
-    videos,
+  return { info: { tr: str(r.tr, 300), en: str(r.en, 300), url }, videos }
+}
+
+/** An http(s) URL as the URL parser reads it, or undefined. */
+function webUrl(value: string): string | undefined {
+  try {
+    const parsed = new URL(value)
+
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : undefined
+  } catch {
+    return undefined
   }
 }
 
-/** The 11-character video id of a YouTube link, or undefined. */
-export function youtubeId(url: string): string | undefined {
-  const match = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(url)
+const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'])
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 
-  return match?.[1]
+/** The 11-character video id of an https YouTube link, or undefined. */
+export function youtubeId(url: string): string | undefined {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return undefined
+  }
+  if (parsed.protocol !== 'https:' || !YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase())) return undefined
+  const path = parsed.pathname.split('/').filter(Boolean)
+  const id =
+    parsed.hostname.toLowerCase() === 'youtu.be'
+      ? path[0]
+      : path[0] === 'watch'
+        ? parsed.searchParams.get('v')
+        : path[0] === 'shorts' || path[0] === 'embed'
+          ? path[1]
+          : undefined
+
+  return id && VIDEO_ID.test(id) ? id : undefined
+}
+
+/** The one link form the panel ever opens for a YouTube video. */
+export function youtubeUrl(id: string): string {
+  return `https://www.youtube.com/watch?v=${id}`
 }
 
 /** The four frame stills YouTube keeps for every video: start, quarter, middle, three quarters. */
@@ -295,15 +337,30 @@ export function videoPrompt(skill: string, dir: string): string {
   ].join('\n')
 }
 
-export function parseVideoReply(text: string): { frames: string[]; video?: string } | undefined {
+export function parseVideoReply(text: string, dir: string): { frames: string[]; video?: string } | undefined {
   const parsed = extractJson(text)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
   const r = parsed as Record<string, unknown>
   if (!Array.isArray(r.frames)) return undefined
-  const frames = r.frames.filter((f): f is string => typeof f === 'string' && /\.(png|jpe?g)$/i.test(f))
+  // Only files the agent made in its own folder are read or linked.
+  const frames = r.frames.filter((f): f is string => typeof f === 'string' && /\.(png|jpe?g)$/i.test(f) && insideDir(f, dir))
   if (frames.length < 4) return undefined
+  const video = typeof r.video === 'string' && /\.(mp4|webm|mov)$/i.test(r.video) && insideDir(r.video, dir) ? r.video : undefined
 
-  return { frames, video: typeof r.video === 'string' ? r.video : undefined }
+  return { frames, video }
+}
+
+/**
+ * Whether `path` is a file under `dir`: no network share, no `..` step, no
+ * other drive. Compared case-blind, as Windows paths are.
+ */
+export function insideDir(path: string, dir: string): boolean {
+  const norm = (p: string) => p.replace(/\\/g, '/')
+  const file = norm(path)
+  const root = norm(dir).replace(/\/+$/, '')
+  if (!root || file.startsWith('//') || file.split('/').some(step => step === '..' || step === '.')) return false
+
+  return file.toLowerCase().startsWith(`${root.toLowerCase()}/`) && file.length > root.length + 1
 }
 
 export function mimeOf(path: string): string {
@@ -1082,6 +1139,17 @@ const TEXT = {
   untagged: { tr: 'etiketleniyor…', en: 'tagging…' },
   noExample: { tr: 'Örnek video bulunamadı', en: 'No example video found' },
   watch: { tr: 'Videoyu aç', en: 'Open video' },
+  makeVideo: {
+    tr: 'Örnek video yap (bu skill bu bilgisayarda çalışır)',
+    en: 'Make a sample video (runs this skill on this computer)',
+  },
+  makingVideo: { tr: 'Örnek video yapılıyor…', en: 'Making a sample video…' },
+  videoWarn: {
+    tr: 'Bu skill bu bilgisayarda bir ajanla çalıştırılacak: komut çalıştırabilir ve dosya yazabilir (yalnızca kendi klasörüne yazması istenir). Sadece güvendiğin skill için onayla.',
+    en: 'An agent will run this skill on this computer: it can run commands and write files (it is told to write only to its own folder). Confirm only for a skill you trust.',
+  },
+  videoYes: { tr: 'Evet, yap', en: 'Yes, make it' },
+  videoNo: { tr: 'Vazgeç', en: 'Cancel' },
   made: { tr: 'Bu skill ile yapılan örnek', en: 'Sample made with this skill' },
   found: { tr: 'İnternetten bulunan örnek', en: 'Example found online' },
   paid: { tr: 'ücretli', en: 'paid' },

@@ -61,6 +61,8 @@ import {
   GROUP_TAG_SYSTEM,
   PHASES,
   RESEARCH_AGENT_MODEL,
+  RESEARCH_AGENT_TYPE,
+  WEB_TOOLS,
   TAG_BATCH,
   TAG_MODEL,
   TAG_SYSTEM,
@@ -92,6 +94,7 @@ import {
   videoPrompt,
   youtubeFrameUrls,
   youtubeId,
+  youtubeUrl,
 } from './lib'
 
 const PANE = 'skill-deck'
@@ -132,6 +135,8 @@ const manual = atom({ plugin: 'skill-deck', key: 'manual' } as const, [] as stri
 const coreEdits = atom({ plugin: 'skill-deck', key: 'coreEdits' } as const, {} as Record<string, boolean>)
 const pick = atom({ plugin: 'skill-deck', key: 'pick' } as const, null as AutoPick | null)
 const picking = atom({ plugin: 'skill-deck', key: 'picking' } as const, false)
+/** The skill whose sample-video button waits for the user's confirmation. */
+const videoAsk = atom({ plugin: 'skill-deck', key: 'videoAsk' } as const, '')
 const sets = atom({ plugin: 'skill-deck', key: 'sets' } as const, [] as SkillSet[], { shape: 'sets-1' })
 const setName = atom({ plugin: 'skill-deck', key: 'setName' } as const, '')
 /** Tokens each skill's line of the listing costs. */
@@ -272,10 +277,26 @@ async function findSkills($: any): Promise<SkillEntry[]> {
 
 // ---------------------------------------------------------------- subagents
 
-async function runAgent($: any, prompt: string, description: string, model: string): Promise<string | undefined> {
-  const spawned = await $.agent.spawn({ prompt, description: `${AGENT_PREFIX} ${description}`, subagentType: 'general-purpose', model })
+/** Research agents in flight: the tool.call hook lets them use only the web tools. */
+const webOnly = new Set<string>()
+
+async function runAgent(
+  $: any,
+  prompt: string,
+  description: string,
+  model: string,
+  subagentType = 'general-purpose',
+): Promise<string | undefined> {
+  const spawned = await $.agent.spawn({ prompt, description: `${AGENT_PREFIX} ${description}`, subagentType, model })
   if (spawned.deny || !spawned.agentId) return undefined
   const id: string = spawned.agentId
+  // Kept for the session: an agent given up on may still be running.
+  if (subagentType === RESEARCH_AGENT_TYPE) webOnly.add(id)
+
+  return waitReport($, id)
+}
+
+async function waitReport($: any, id: string): Promise<string | undefined> {
   const already = early.get(id)
   if (already !== undefined) {
     early.delete(id)
@@ -370,8 +391,14 @@ async function researchAll($: any, list: SkillEntry[]) {
   await setProgress($, 'research', 0, todo.length)
   await pool(todo, 2, async group => {
     const videoSkills = list.filter(s => s.group === group && tagMap[s.id]?.isVideo).map(s => s.id)
-    const text = await runAgent($, researchPrompt(group, repos[group], videoSkills), `research ${group}`, RESEARCH_AGENT_MODEL)
-    const reply = text ? parseResearch(text) : undefined
+    const text = await runAgent(
+      $,
+      researchPrompt(group, repos[group], videoSkills),
+      `research ${group}`,
+      RESEARCH_AGENT_MODEL,
+      RESEARCH_AGENT_TYPE,
+    )
+    const reply = text ? parseResearch(text, videoSkills) : undefined
     if (reply) {
       const nextGroups = await update($, groups, all => ({ ...all, [group]: reply.info }))
       await $.store.set(STORE.groups, nextGroups)
@@ -474,41 +501,60 @@ async function saveYoutubeFrames($: any, id: string, url: string): Promise<boole
   return true
 }
 
-async function videosAll($: any, list: SkillEntry[]) {
-  const tagMap = await read($, tags)
-  const have = await read($, frames)
-  const tried = await storeGet<string[]>($, STORE.videoTried, [])
-  const todo = list.filter(s => tagMap[s.id]?.isVideo && !have[s.id] && !tried.includes(s.id))
-  if (todo.length === 0) return
-  let done = 0
-  await setProgress($, 'video', 0, todo.length)
-  // One at a time: each run renders a video on this computer.
-  await pool(todo, 1, async entry => {
-    // A paid skill only gets an example found online, never one made here.
-    if (tagMap[entry.id]?.isPaid !== true) {
-      const dir = `${await home($)}/.claude/skill-deck/videos/${safeName(entry.id)}`
-      const text = await runAgent($, videoPrompt(entry.id, dir), `sample video ${entry.id}`, VIDEO_AGENT_MODEL)
-      const reply = text ? parseVideoReply(text) : undefined
-      const images: string[] = []
-      for (const path of reply?.frames.slice(0, 6) ?? []) {
-        try {
-          const bytes = await $.fs.read(path, { as: 'bytes' })
-          if (bytes.base64.length < 120_000) images.push(`data:${mimeOf(path)};base64,${bytes.base64}`)
-        } catch {
-          // skip this frame
-        }
+/**
+ * The link the panel may open for an example: a YouTube link rebuilt from its
+ * id, or a made video inside Skill Deck's own videos folder. Older stored
+ * values that pass neither check get no link.
+ */
+function safeExampleUrl(example: FrameSet): string | undefined {
+  if (!example.url) return undefined
+  if (example.status === 'found') {
+    const id = youtubeId(example.url)
+
+    return id ? youtubeUrl(id) : undefined
+  }
+  const path = example.url.replace(/^file:\/\/\/?/, '')
+
+  return /\/\.claude\/skill-deck\/videos\/[^/]+\/[^/]+\.(mp4|webm|mov)$/i.test(path) && !path.split('/').includes('..') ? example.url : undefined
+}
+
+/** The skill whose sample video is being made, so the panel shows it and a second press waits. */
+let videoBusy = ''
+
+/**
+ * Makes one sample video, only when the user asked for it in the panel and
+ * confirmed: the agent runs a third-party skill on this computer. Its frames
+ * and video are read only from the skill's own folder.
+ */
+async function makeVideo($: any, id: string) {
+  if (videoBusy) return
+  const entry = (await read($, inventory)).find(s => s.id === id)
+  const tag = (await read($, tags))[id]
+  // A paid skill only gets an example found online, never one made here.
+  if (!entry || !tag?.isVideo || tag.isPaid === true) return
+  videoBusy = id
+  await setProgress($, 'video', 0, 1)
+  try {
+    const dir = `${slash(await home($))}/.claude/skill-deck/videos/${safeName(entry.id)}`
+    const text = await runAgent($, videoPrompt(entry.id, dir), `sample video ${entry.id}`, VIDEO_AGENT_MODEL)
+    const reply = text ? parseVideoReply(text, dir) : undefined
+    const images: string[] = []
+    for (const path of reply?.frames.slice(0, 6) ?? []) {
+      try {
+        const bytes = await $.fs.read(path, { as: 'bytes' })
+        if (bytes.base64.length < 120_000) images.push(`data:${mimeOf(path)};base64,${bytes.base64}`)
+      } catch {
+        // skip this frame
       }
-      const url = reply?.video ? `file:///${slash(reply.video).replace(/^\//, '')}` : undefined
-      const small = await thumbs($, images.slice(0, 4))
-      await saveFrames($, entry.id, small.length >= 4 ? { status: 'made', frames: small, url } : { status: 'none', frames: [] })
-    } else {
-      await saveFrames($, entry.id, { status: 'none', frames: [] })
     }
-    const marked = await storeGet<string[]>($, STORE.videoTried, [])
-    await $.store.set(STORE.videoTried, [...new Set([...marked, entry.id])])
-    done += 1
-    await setProgress($, 'video', done, todo.length)
-  })
+    const url = reply?.video ? `file:///${slash(reply.video).replace(/^\//, '')}` : undefined
+    const small = await thumbs($, images.slice(0, 4))
+    await saveFrames($, entry.id, small.length >= 4 ? { status: 'made', frames: small, url } : { status: 'none', frames: [] })
+  } finally {
+    videoBusy = ''
+    // A running scan keeps showing its own progress.
+    if (!scanning) await update($, progress, () => null)
+  }
 }
 
 async function compatAll($: any, list: SkillEntry[]) {
@@ -617,7 +663,6 @@ async function scan($: any) {
   await compatAll($, list)
   // Notes cost Sonnet calls whenever a skill changes; written only while auto mode uses them.
   if (NOTES_DEFAULT) await lookalikeAll($, list)
-  await videosAll($, list)
 }
 
 /** Starts a scan of whatever is new, or queues one behind a running scan. */
@@ -1132,6 +1177,16 @@ export const register: Register = on => {
     return next(offSet.size ? { ...e, text: filterListing(e.text, offSet) } : e)
   })
 
+  // The research agent reads web pages, which can carry instructions; its own
+  // agent type has only the web tools, and this refuses anything else again.
+  on('tool.call', async (_$: any, e: any, next) => {
+    if (e.agentId && webOnly.has(e.agentId) && !WEB_TOOLS.includes(String(e.tool))) {
+      return { deny: 'Skill Deck research agents may use only WebSearch and WebFetch.' }
+    }
+
+    return next(e)
+  })
+
   on('tool.call', { tool: 'Skill' }, async ($: any, e: any, next) => {
     const offSet = new Set(await read($, off))
     const id = normalizeSkill(String(e.skill ?? ''))
@@ -1280,6 +1335,7 @@ async function drawDeck($: any, e: any) {
     const model = await read($, pickModel)
     const ab = (await read($, modelAb)) as ModelAb | null
     const useMap = await read($, usage)
+    const asking = await read($, videoAsk)
     const seldom = seldomUseful(useMap)
 
     const label = (s: SkillEntry) => {
@@ -1366,19 +1422,57 @@ async function drawDeck($: any, e: any) {
           )
         }
       }
+      const hasFrames = !!example && example.frames.length >= 4
       if (tag?.isVideo && example) {
-        if (example.frames.length >= 4) {
+        if (hasFrames) {
           parts.push(
             <Text key={`dl-${s.id}`} dimColor size="caption">
               {example.status === 'made' ? t(language, 'made') : t(language, 'found')}
             </Text>,
           )
-          if (example.url) parts.push(<Link key={`l-${s.id}`} href={example.url}>{t(language, 'watch')}</Link>)
+          const href = safeExampleUrl(example)
+          if (href) parts.push(<Link key={`l-${s.id}`} href={href}>{t(language, 'watch')}</Link>)
         } else {
           parts.push(
             <Text key={`dn-${s.id}`} dimColor size="caption">
               {t(language, 'noExample')}
             </Text>,
+          )
+        }
+      }
+      // A sample is made only on the user's press and confirmation: it runs the skill here.
+      if (tag?.isVideo && tag.isPaid !== true && !hasFrames) {
+        if (videoBusy === s.id) {
+          parts.push(
+            <Text key={`vb-${s.id}`} dimColor size="caption">
+              {t(language, 'makingVideo')}
+            </Text>,
+          )
+        } else if (asking === s.id) {
+          parts.push(
+            <Text key={`vw-${s.id}`} color="yellow" size="caption">
+              {t(language, 'videoWarn')}
+            </Text>,
+            <Box key={`vc-${s.id}`} flexDirection="row" gap={2}>
+              <Button
+                plain
+                onPress={async () => {
+                  await update($, videoAsk, () => '')
+                  void makeVideo($, s.id).catch((error: unknown) => $.ui.log(`skill-deck: sample video failed: ${String(error).slice(0, 300)}`))
+                }}
+              >
+                {t(language, 'videoYes')}
+              </Button>
+              <Button plain onPress={() => update($, videoAsk, () => '')}>
+                {t(language, 'videoNo')}
+              </Button>
+            </Box>,
+          )
+        } else if (!videoBusy) {
+          parts.push(
+            <Button key={`vm-${s.id}`} plain onPress={() => update($, videoAsk, () => s.id)}>
+              {t(language, 'makeVideo')}
+            </Button>,
           )
         }
       }

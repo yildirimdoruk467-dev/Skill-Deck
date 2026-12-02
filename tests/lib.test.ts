@@ -13,6 +13,7 @@ import {
   parseTags,
   parseVideoReply,
   youtubeId,
+  insideDir,
 } from '../hooks/lib'
 
 test('frontmatter: name, folded description and body', async () => {
@@ -46,16 +47,53 @@ test('json: object found after prose', async () => {
   expect(extractJson('nothing')).toBe(undefined)
 })
 
-test('research: a non-YouTube video link is dropped', async () => {
-  const reply = parseResearch('{"tr":"t","en":"e","url":"https://x.dev","videos":{"p:v":"https://vimeo.com/1","p:w":"https://youtu.be/abcdefghijk"}}')
+test('research: a non-YouTube video link is dropped, a YouTube one rebuilt from its id', async () => {
+  const reply = parseResearch(
+    '{"tr":"t","en":"e","url":"https://x.dev","videos":{"p:v":"https://vimeo.com/1","p:w":"https://youtu.be/abcdefghijk","p:x":"https://youtu.be/abcdefghijk"}}',
+    ['p:v', 'p:w'],
+  )
   expect(reply?.videos['p:v']).toBe(null)
-  expect(reply?.videos['p:w']).toBe('https://youtu.be/abcdefghijk')
+  expect(reply?.videos['p:w']).toBe('https://www.youtube.com/watch?v=abcdefghijk')
+  // Not asked for: a page cannot add videos to other skills.
+  expect('p:x' in (reply?.videos ?? {})).toBe(false)
+  expect(parseResearch('{"tr":"t","en":"e","url":"javascript:alert(1)"}')?.info.url).toBe(undefined)
   expect(youtubeId('https://www.youtube.com/watch?v=abcdefghijk&t=3')).toBe('abcdefghijk')
 })
 
+test('youtube id: only an https link on a YouTube host counts', async () => {
+  expect(youtubeId('https://evil.example/youtube.com/watch?v=abcdefghijk')).toBe(undefined)
+  expect(youtubeId('https://youtube.com.evil.example/watch?v=abcdefghijk')).toBe(undefined)
+  expect(youtubeId('https://evil.example/?u=youtu.be/abcdefghijk')).toBe(undefined)
+  expect(youtubeId('http://youtu.be/abcdefghijk')).toBe(undefined)
+  expect(youtubeId('file:///youtu.be/abcdefghijk')).toBe(undefined)
+  expect(youtubeId('https://www.youtube.com/shorts/abcdefghijk')).toBe('abcdefghijk')
+  expect(youtubeId('https://youtu.be/abcdefghijk?t=4')).toBe('abcdefghijk')
+})
+
 test('video reply: fewer than 4 frames is refused', async () => {
-  expect(parseVideoReply('{"frames":["/a.png","/b.png","/c.png"]}')).toBe(undefined)
-  expect(parseVideoReply('{"frames":["/a.png","/b.png","/c.png","/d.jpg"]}')?.frames.length).toBe(4)
+  const dir = 'C:/Users/u/.claude/skill-deck/videos/a'
+  expect(parseVideoReply(`{"frames":["${dir}/a.png","${dir}/b.png","${dir}/c.png"]}`, dir)).toBe(undefined)
+  expect(parseVideoReply(`{"frames":["${dir}/a.png","${dir}/b.png","${dir}/c.png","${dir}/d.jpg"]}`, dir)?.frames.length).toBe(4)
+})
+
+test('video reply: frames and video outside the skill folder are dropped', async () => {
+  const dir = 'C:/Users/u/.claude/skill-deck/videos/a'
+  const inside = ['1', '2', '3', '4'].map(n => `"${dir}/f${n}.png"`).join(',')
+  const reply = parseVideoReply(`{"frames":[${inside},"C:/Users/u/.ssh/id.png"],"video":"C:/Windows/x.mp4"}`, dir)
+  expect(reply?.frames.length).toBe(4)
+  expect(reply?.video).toBe(undefined)
+  expect(parseVideoReply(`{"frames":[${inside}],"video":"${dir}/v.exe"}`, dir)?.video).toBe(undefined)
+  expect(parseVideoReply(`{"frames":[${inside}],"video":"${dir}/v.mp4"}`, dir)?.video).toBe(`${dir}/v.mp4`)
+})
+
+test('inside dir: no parent steps, network shares or look-alike folders', async () => {
+  const dir = 'C:\\Users\\u\\videos\\a'
+  expect(insideDir('C:/Users/u/videos/a/f.png', dir)).toBe(true)
+  expect(insideDir('c:\\users\\u\\videos\\a\\f.png', dir)).toBe(true)
+  expect(insideDir('C:/Users/u/videos/a/../b/f.png', dir)).toBe(false)
+  expect(insideDir('C:/Users/u/videos/ab/f.png', dir)).toBe(false)
+  expect(insideDir('//server/share/f.png', '//server/share')).toBe(false)
+  expect(insideDir('C:/Users/u/videos/a', dir)).toBe(false)
 })
 
 test('compat: unknown plugins dropped, bar falls only when both sides are on', async () => {

@@ -108,6 +108,7 @@ declare module 'claude-code' {
       costs: Shaped<Record<string, number>>
       lookalikes: Shaped<Record<string, string>>
       pickModel: 'haiku' | 'sonnet' | 'opus'
+      videoAsk: string
       modelAb: Shaped<{ date: string; results: Record<string, unknown> } | null>
       usage: Shaped<Record<string, { picked: number; used: number; rejected: number }>>
     }
