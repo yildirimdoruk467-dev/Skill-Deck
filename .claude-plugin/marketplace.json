@@ -1,0 +1,16 @@
+{
+  "name": "skill-deck",
+  "owner": {
+    "name": "yildi"
+  },
+  "plugins": [
+    {
+      "name": "skill-deck",
+      "source": "./",
+      "description": "Side panel: catalog and tag every skill, turn skills on or off per chat, and a compatibility bar for active plugins."
+    }
+  ],
+  "metadata": {
+    "description": "Skill Deck: a Claude Code side panel for every installed skill."
+  }
+}

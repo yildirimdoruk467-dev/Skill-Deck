@@ -1,0 +1,16 @@
+{
+  "name": "skill-deck",
+  "version": "0.12.0",
+  "description": "A side panel that catalogs every installed skill, tags each with what it does best, turns skills on or off per chat (by hand or automatically per task), and scores how well the active plugins get along.",
+  "author": {
+    "name": "yildi"
+  },
+  "license": "MIT",
+  "keywords": [
+    "skills",
+    "panel",
+    "catalog",
+    "compatibility"
+  ],
+  "types": "./types/index.d.ts"
+}
