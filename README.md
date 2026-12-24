@@ -70,7 +70,7 @@ are switched on together.
   Haiku, Sonnet and Opus, each twice (the repeat shows how far the numbers move
   by chance), and writes `~/.claude/skill-deck/eval-ab-<date>.json`.
 - **Picker model.** The panel's *Picker model* list sets which model shortlists
-  skills: Haiku 5.5 (default), Sonnet 5.5 or Opus 5.5. Under each one the panel
+  skills: Haiku 5.5 (default), Sonnet 5.6 or Opus 5.6. Under each one the panel
   shows its cost as a multiple of Haiku (from list prices and the measured
   token mix; mostly the cached catalog read back) and, once `/skill-deck eval ab`
   has run, its measured gain over Haiku in points, with "within noise" when the
@@ -81,7 +81,7 @@ are switched on together.
   least 5 times, never called and turned off at least twice is marked "rarely
   useful here" in the catalog; the picker then turns it on only when the task
   names its subject outright. *Reset use data* clears the counts.
-- **Look-alike notes.** Once per skill list, Claude Sonnet 5.5 reads the whole
+- **Look-alike notes.** Once per skill list, Claude Sonnet 5.6 reads the whole
   catalog (in slices of 120 skills per call), finds skills a picker could confuse (a security scan and a security
   review, two brainstorming skills) and writes for each one line on when to
   choose it over the others. The notes can ride in the cached catalog, so a pick
@@ -89,7 +89,7 @@ are switched on together.
   point and hit and recall by half a point the other way, all within chance, so
   they are off: the scan does not write them and auto mode does not use them
   (`NOTES_DEFAULT` in `hooks/register.tsx` turns both back on).
-- **Compatibility bar.** Claude Sonnet 5.5 (low effort) judges which plugins
+- **Compatibility bar.** Claude Sonnet 5.6 (low effort) judges which plugins
   clash, for example two "always do this first" process skills that contradict
   each other. The bar starts at 100 and drops by each clash whose two plugins
   both have a skill on, and the worst clashes are listed under it.
@@ -106,11 +106,11 @@ estimates, not bills:
 | Tagging ~750 skills | Haiku 5.5 | ~$0.20 |
 | Second language | Haiku 5.5 | ~$0.03 |
 | Web research, ~40 plugins | Haiku 5.5 subagent | ~$0.50–1.00 |
-| Compatibility | Sonnet 5.5, low effort | a few cents |
+| Compatibility | Sonnet 5.6, low effort | a few cents |
 | Auto pick, per new task | Haiku 5.5, catalog (~48k tokens for 825 skills) cached | measure with `/skill-deck eval` |
 | Same-task check, per prompt | Haiku 5.5 | well under a cent |
 | Set suggestions, once | Haiku 5.5 | ~$0.01 |
-| A sample video, only when you ask for one | Sonnet 5.5 subagent | ~$0.50–2 each |
+| A sample video, only when you ask for one | Sonnet 5.6 subagent | ~$0.50–2 each |
 
 On a subscription these come out of your usage limits instead of dollars.
 Results are kept across sessions, so a skill is only tagged again when its
@@ -221,7 +221,7 @@ için açıp kapatmanı sağlar. Altta bir uyumluluk barı vardır: birbiriyle
   birini iki kez çalıştırır (tekrar, sayıların şans eseri ne kadar oynadığını
   gösterir). Sonucu `~/.claude/skill-deck/eval-ab-<tarih>.json` dosyasına yazar.
 - **Seçici model:** Paneldeki *Seçici model* listesi skill'leri hangi modelin
-  seçeceğini belirler: Haiku 5.5 (varsayılan), Sonnet 5.5 ya da Opus 5.5. Her
+  seçeceğini belirler: Haiku 5.5 (varsayılan), Sonnet 5.6 ya da Opus 5.6. Her
   birinin altında Haiku'ya göre maliyet katı (liste fiyatları ve ölçülen token
   karışımıyla) ve `/skill-deck eval ab` çalıştıktan sonra Haiku'ya göre ölçülen
   artı puan olarak yazar. Artı, modelin kendi iki koşusu arasındaki farktan
@@ -232,7 +232,7 @@ için açıp kapatmanı sağlar. Altta bir uyumluluk barı vardır: birbiriyle
   2 kez kapatılan skill katalogda "nadiren işe yarıyor" diye işaretlenir; seçici
   onu artık ancak görev konusunu açıkça söylerse açar. *Kullanım verisini
   sıfırla* sayıları siler.
-- **Benzer-skill notları:** Skill listesi her değiştiğinde bir kez Sonnet 5.5
+- **Benzer-skill notları:** Skill listesi her değiştiğinde bir kez Sonnet 5.6
   tüm kataloğu okur, seçicinin karıştırabileceği skill'leri bulur (güvenlik
   taraması / güvenlik incelemesi, iki beyin fırtınası skill'i) ve her biri için
   "bunu şu işte seç, komşu iş için şunu" diyen tek satır yazar. Notlar önbellekli
@@ -240,7 +240,7 @@ için açıp kapatmanı sağlar. Altta bir uyumluluk barı vardır: birbiriyle
   yaklaşık 1 puan artırıp isabet ve kapsamayı yarım puan düşürdü; hepsi şans payı
   içinde. Bu yüzden kapalıdır: tarama yazmaz, oto mod kullanmaz
   (`hooks/register.tsx` içindeki `NOTES_DEFAULT` ikisini birden açar).
-- **Uyumluluk barı:** Sonnet 5.5 (düşük düşünme) hangi eklentilerin
+- **Uyumluluk barı:** Sonnet 5.6 (düşük düşünme) hangi eklentilerin
   çakıştığını ölçer. Açık eklentiler arasındaki her çakışma barı düşürür.
 - **Yeni eklenti:** Yeni bir eklenti kurulunca sadece yeni gelen skill'ler
   taranır. *Yenileri tara* düğmesi aynı işi elle yapar.

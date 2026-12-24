@@ -114,7 +114,7 @@ const frames = atom({ plugin: 'skill-deck', key: 'frames' } as const, {} as Reco
 /** Which model shortlists skills in auto mode. */
 const pickModel = atom({ plugin: 'skill-deck', key: 'pickModel' } as const, 'haiku' as PickChoice)
 /** The last model A/B, for the panel's measured gains. */
-const modelAb = atom({ plugin: 'skill-deck', key: 'modelAb' } as const, null as ModelAb | null, { shape: 'model-ab-1' })
+const modelAb = atom({ plugin: 'skill-deck', key: 'modelAb' } as const, null as ModelAb | null, { shape: 'model-ab-2' })
 /** Learning from use: per skill, picked / called / turned off after a pick. */
 const usage = atom({ plugin: 'skill-deck', key: 'usage' } as const, {} as Record<string, UseCount>, { shape: 'usage-1' })
 /** Per skill with look-alikes: when to choose it over them. */
@@ -150,7 +150,7 @@ const STORE = {
   compat: 'compat-1',
   lookalikes: 'lookalikes-1',
   pickModel: 'pick-model',
-  modelAb: 'model-ab-1',
+  modelAb: 'model-ab-2',
   usage: 'usage-1',
   frames: 'frames-1',
   lang: 'lang',

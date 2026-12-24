@@ -4,7 +4,7 @@
 import type { CompatPair, GroupInfo, Lang, SkillEntry, SkillSet, SkillTag } from '../types'
 
 export const TAG_MODEL = 'claude-haiku-5-5'
-export const COMPAT_MODEL = 'claude-sonnet-5-5'
+export const COMPAT_MODEL = 'claude-sonnet-5-6'
 export const RESEARCH_AGENT_MODEL = 'haiku'
 /** The plugin's own agent (agents/web-researcher.md): it has only the web tools. */
 export const RESEARCH_AGENT_TYPE = 'skill-deck:web-researcher'
@@ -500,8 +500,8 @@ export const PICK_CHOICES: readonly PickChoice[] = ['haiku', 'sonnet', 'opus']
 
 export const PICK_MODELS: Readonly<Record<PickChoice, { model: string; label: string }>> = {
   haiku: { model: 'claude-haiku-5-5', label: 'Haiku 5.5' },
-  sonnet: { model: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
-  opus: { model: 'claude-opus-5-5', label: 'Opus 5.5' },
+  sonnet: { model: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
+  opus: { model: 'claude-opus-5-6', label: 'Opus 5.6' },
 }
 
 export function pickChoice(value: unknown): PickChoice {
@@ -511,7 +511,7 @@ export function pickChoice(value: unknown): PickChoice {
 export type TokenMix = { input: number; cacheRead: number; cacheWrite: number; output: number }
 
 /**
- * Dollars per million tokens, Anthropic list prices of 2026-11. Haiku's cache
+ * Dollars per million tokens, Anthropic list prices of 2026-12. Haiku's cache
  * prices were not listed: taken at the usual 0.1x (read) and 1.25x (write) of input.
  */
 export const PRICES: Readonly<Record<PickChoice, TokenMix>> = {
